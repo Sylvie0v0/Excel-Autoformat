@@ -1,12 +1,10 @@
 # excel-lib — tests and archived versions
 
-Run the commands below from the project root (`Excel Autoformat/`). The main project documentation is in [../README.md](../README.md).
+Run commands from the project root. See [../README.md](../README.md) for the main documentation.
 
 ## Active script
 
-`../excel-autoformat.ts` is the only active script. It finds the test table from the F7 `Breakdown version` header (A8:I<last row>), sorts it, then lays it out.
-
-To install it: Excel → Automate → New Script → paste the whole file → rename → Save.
+`../excel-autoformat.ts` is the active script.
 
 ## Tests
 
@@ -15,13 +13,11 @@ node excel-lib/test-sort.js
 node excel-lib/test-layout.js
 ```
 
-`test-sort.js` extracts the code between `[SORT:CODE:BEGIN]` and `[SORT:CODE:END]`, runs it in Node with a fake ExcelScript API, and compares the order of the output rows.
+The test scripts run the marked code from `../excel-autoformat.ts` with a small fake ExcelScript API.
 
-`test-layout.js` does the same with `[LAYOUT:CODE:BEGIN]` / `[LAYOUT:CODE:END]` and checks the resulting column widths and row heights.
+Keep the `[SORT:CODE:BEGIN]`, `[SORT:CODE:END]`, `[LAYOUT:CODE:BEGIN]`, and `[LAYOUT:CODE:END]` comments. The tests use them to find the code.
 
-**Do not delete those marker comments.** They are how the tests find the code that is pasted into Excel.
-
-The source of truth for sorting is still `../excel-autoformat.ts`. After editing it, run:
+After editing the script, run:
 
 ```sh
 node excel-lib/test-sort.js
@@ -29,16 +25,24 @@ node excel-lib/test-layout.js
 npx --yes -p typescript@4.0.3 tsc --noEmit -p tsconfig.json
 ```
 
-## Why these tests exist
+## Convert TypeScript to text
 
-The sort is a six-level lexicographic comparison. Some of its rules are subtle: for example, the alphabetical order for the rule-5 "other" group is deliberately deferred until rule 6 (Pb / Cd) has been compared. This is easy to break, so the tests run the real code that is pasted into Excel instead of a copy.
+Convert the active script:
 
-- A case is a list of rows in the format `[A, B, C, D, original index]`; the test compares the resulting order.
-- When adding a rule, add a case and work out its `expected` order by hand. Do not copy the program's output into `expected`, or the test would only be testing itself.
+```sh
+python3 excel-lib/convert-ts-to-txt.py
+```
+
+Convert another file or choose the output file:
+
+```sh
+python3 excel-lib/convert-ts-to-txt.py path/to/file.ts
+python3 excel-lib/convert-ts-to-txt.py path/to/file.ts -o path/to/file.txt
+```
 
 ## archive/
 
-Retired scripts kept for reference:
+Retired scripts:
 
 | File | Why it is retired |
 |---|---|

@@ -1,57 +1,24 @@
 /**
- * Excel sort + layout (for Office Script / Automate)
- *
- * This is the only Excel script, and the sorting rules live only here.
- * To change them, edit the code below and run `node excel-lib/test-sort.js`.
- *
- * ── Sorting rules (single source of truth) ──
- * Sort in this order (move to the next rule only when tied):
- *   1. Column A: LAB_CODE_PRIORITY order (C15 → C07 → … → AFSH-M); unknown lab codes → blank
- *   2. Column B: Short name priority list → blanks last
- *   3. Column D: Contains "Surface Coating" → contains "Substrate" → other
- *   4. Column C: Country priority list → blanks last
- *   5. Column D: contains "ASTM" → contains "16 CFR" → contains "CPSIA" → contains "California" →
- *      contains "Minnesota" → other (A→Z) → blank
- *   6. Column D: contains "Pb" → contains "Cd" → other
- *
- * Note: the alphabetical order for "other" in rule 5 does not apply immediately — it waits
- * until rule 6 (Pb/Cd) has also been compared, otherwise "Total Pb" would sort after "TSCA".
- *
- * ── Layout ──
- *   - Column D width = 70 characters
- *   - Row height is driven by column D
- *   - Column E width: the smallest width that does not exceed the height of D
- *   - Columns D, H, I have wrap text enabled; row height grows with their content
- *
- * Note: sorting rearranges test-table cells; formulas are written back as values.
- *
- * Install: Excel → Automate → New Script → paste → rename → Save
- *
- * No need to select anything before running: F7's "Breakdown version" is the header.
- * The script uses it to find the whole test table and treats A8:I<last row> as the
- * sort range (header excluded).
+ * Sort and format the test table in a breakdown sheet.
+ * Use F7 as the table header and run the script in Excel Automate.
  */
 
 type CellValue = string | number | boolean;
 
 function main(workbook: ExcelScript.Workbook): void {
-  const sheet: ExcelScript.Worksheet = workbook.getActiveWorksheet(); // Get the active worksheet
+  const sheet: ExcelScript.Worksheet = workbook.getActiveWorksheet();
 
-  const dataRange: ExcelScript.Range | undefined = findTestRange(sheet); // Find the test-table range (A8:I<last row>, header excluded)
+  const dataRange: ExcelScript.Range | undefined = findTestRange(sheet);
   if (!dataRange) {
     return;
   }
 
-  sortTestRange(sheet, dataRange); // Sort the test-table range (A8:I<last row>, header excluded)
-  layoutTestRange(sheet, dataRange); // Lay out the test-table range (A8:I<last row>, header excluded)
+  sortTestRange(sheet, dataRange);
+  layoutTestRange(sheet, dataRange);
 }
 
 function findTestRange(sheet: ExcelScript.Worksheet): ExcelScript.Range | undefined {
-  // ── Find the test-table range automatically (no manual selection) ────────
-  // F7 is always the header: F7 = "Breakdown version" (column F is the anchor).
-  // getSurroundingRegion() grows from F7 until it hits blank rows/columns:
-  // We only use it to count rows. Width is fixed to A–I (9 columns): H:I is merged and I has no value,
-  // so the surrounding region may only reach H. Then subtract the header row.
+  // Find the table from F7. The header is excluded.
   const headerCell: ExcelScript.Range = sheet.getRange("F7");
   const headerText: string = String(headerCell.getValue()).trim();
   if (headerText !== "Breakdown version") {
@@ -59,9 +26,9 @@ function findTestRange(sheet: ExcelScript.Worksheet): ExcelScript.Range | undefi
     return undefined;
   }
   const table: ExcelScript.Range = headerCell.getSurroundingRegion();
-const startRow: number = table.getRowIndex() + 1; // 0-based: row 8
-const rowCount: number = table.getRowCount() - 1;  // subtract the row-7 header
-const dataRange: ExcelScript.Range = sheet.getRangeByIndexes(startRow, 0, rowCount, 9); // columns A–I (9 columns)
+const startRow: number = table.getRowIndex() + 1;
+const rowCount: number = table.getRowCount() - 1;
+const dataRange: ExcelScript.Range = sheet.getRangeByIndexes(startRow, 0, rowCount, 9);
 
   console.log("自動範圍：" + dataRange.getAddress() + "（" + rowCount + " 列）");
 
@@ -77,17 +44,11 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
   const rowCount: number = dataRange.getRowCount();
 
   // ┄ [SORT:CODE:BEGIN] (test-sort.js extracts this block to run; keep the marker)
-  //region Setup — keys, values, norm
-  // Column constants (0 = A): the four columns used for sorting
+  //region Setup
   const COL = { lab: 0, shortName: 1, country: 2, testName: 3 };
-  // The sorting flow has three steps:
-  //   1. Read columns A–D into keys for comparison, and the full rows into values
-  //   2. Sort the row numbers order = [0, 1, 2, …] using the six rules
-  //   3. Reorder the rows of values by order and write them back to the test-table range
-  // The rank functions below turn text into level numbers, so sort only has to compare numbers.
 
   function norm(value: CellValue): string {
-    // Trim whitespace and uppercase for case-insensitive comparison
+    // Normalize text for case-insensitive comparison.
     return String(value).trim().toUpperCase();
   }
 
@@ -171,6 +132,19 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     "Mercosur",
     "International"
   ];
+
+  // D-column standard / regulation keywords, in priority order.
+  // Matched as substrings against the normalized (trimmed + uppercased) Test name.
+  const STANDARD_PRIORITY: string[] = [
+  // US federal
+  "ASTM", "16 CFR", "CPSIA",
+
+  // other US states
+  "CALIFORNIA", "WASHINGTON", "ILLINOIS", "MINNESOTA",
+
+  // client-specific
+  "CLIENT"
+];
   //endregion
 
   //region 1 Lab code priority (Col A)
@@ -261,7 +235,6 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
   }
   const OTHER_COUNTRY_RANK: number = COUNTRY_PRIORITY.length;
   const BLANK_COUNTRY_RANK: number = COUNTRY_PRIORITY.length + 1;
-
   function rankC(value: CellValue): number {
     const t: string = String(value);
     if (t === "") return BLANK_COUNTRY_RANK;
@@ -274,20 +247,19 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
   //endregion
 
   //region 5 Test name — standard / regulation (col D)
-  // 5) Column D: ASTM / 16 CFR / CPSIA / California / Minnesota / other / blank
-  // The "other" rank is D_STD_OTHERS (5); blank is 6.
-  // Note: other (5) and blank (6) are not sorted alphabetically. Letters only come in when both are "other",
-  // and that comparison waits until rule 6 (Pb/Cd) is also tied — see the note in sort below.
-  const D_STD_OTHERS: number = 5;
+  // 5) Column D: STANDARD_PRIORITY keyword match, then other, then blank.
+  // Matched as substrings (case-insensitive because norm() uppercases the Test name).
+  // Note: "other" and blank are not sorted alphabetically. Letters only come in when both are
+  // "other", and that comparison waits until rule 6 (Pb/Cd) is also tied — see the note in sort below.
+  const OTHER_STD_RANK: number = STANDARD_PRIORITY.length;
+  const BLANK_STD_RANK: number = STANDARD_PRIORITY.length + 1;
   function rankDStd(value: CellValue): number {
     const t: string = norm(value);
-    if (t.indexOf("ASTM") >= 0) return 0;
-    if (t.indexOf("16 CFR") >= 0) return 1;
-    if (t.indexOf("CPSIA") >= 0) return 2;
-    if (t.indexOf("CALIFORNIA") >= 0) return 3;
-    if (t.indexOf("MINNESOTA") >= 0) return 4;
-    if (t === "") return 6;
-    return D_STD_OTHERS;
+    if (t === "") return BLANK_STD_RANK;
+    for (let i: number = 0; i < STANDARD_PRIORITY.length; i++) {
+      if (t.indexOf(STANDARD_PRIORITY[i]) >= 0) return i;
+    }
+    return OTHER_STD_RANK;
   }
   //endregion
 
@@ -387,7 +359,7 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     // (If we returned now, "Total Pb" would mix with other names like "TSCA" alphabetically,
     //   instead of grouping Pb first and then Cd.)
     let alpha: number = 0;
-    if (d1s === D_STD_OTHERS) {
+    if (d1s === OTHER_STD_RANK) {
       const t1: string = norm(keys[x][COL.testName]);
       const t2: string = norm(keys[y][COL.testName]);
       if (t1 < t2) alpha = -1;
@@ -440,8 +412,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
   // ══════════════════════════════════════════════════════
 
   // ┄ [LAYOUT:CODE:BEGIN] (test-layout.js extracts this block to run; keep the marker)
-  //region Layout settings and unit conversion
-  // ── Tunable parameters (width = Excel character units, height = pt) ─────────
+  //region Layout settings
   const D_MIN_CH: number = 40;      // D: minimum width (Test name)
   const D_MAX_CH: number = 100;     // D: maximum width (Test name)
   const E_MIN_CH: number = 20;      // E: minimum width (Test point)
