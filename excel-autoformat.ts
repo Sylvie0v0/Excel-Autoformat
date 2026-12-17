@@ -1,58 +1,59 @@
 /**
- * Excel 排序 + 排版（Office Script / Automate 用）
+ * Excel sort + layout (for Office Script / Automate)
  *
- * 這是唯一的 Excel 腳本，排序規則也只寫在這裡一份——要改規則就直接改下面的
- * 程式碼，改完跑 `node excel-lib/test-sort.js` 驗一下。
+ * This is the only Excel script, and the sorting rules live only here.
+ * To change them, edit the code below and run `node excel-lib/test-sort.js`.
  *
- * ── 排序規則（唯一來源就是這裡） ──
- * 【排序】依序（同一條比不出來才比下一條）：
- *   1. A 欄：A→Z（同值相鄰）
- *   2. B 欄：依「Short name」優先順序表排序；其他 SM-/JFSL-/一般測試分別按字母排序；空白最後
- *   3. D 欄：含 "Surface Coating" → 含 "Substrate" → 其他
- *   4. C 欄：Country group priority 1→9：
- *      United States → Canada → Europe → Other European countries →
- *      Australia／New Zealand → Other Asian countries → Other Middle East countries →
- *      Other countries → International；同組按字母 → 空白
- *   5. D 欄：含 "ASTM" → 含 "16 CFR" → 含 "CPSIA" → 含 "California" → 含 "Minnesota" → 其他（A→Z）→ 空白
- *   6. D 欄：含 "Pb" → 含 "Cd" → 其他
+ * ── Sorting rules (single source of truth) ──
+ * Sort in this order (move to the next rule only when tied):
+ *   1. Column A: A→Z (equal values stay adjacent)
+ *   2. Column B: Short name priority list; other SM-/JFSL-/general tests sorted
+ *      alphabetically; blanks last
+ *   3. Column D: contains "Surface Coating" → contains "Substrate" → other
+ *   4. Column C: COUNTRY_PRIORITY order (United States → Canada → Europe → United Kingdom →
+ *      Denmark → … → Brazil → Mercosur → International); unknown country → blank
+ *   5. Column D: contains "ASTM" → contains "16 CFR" → contains "CPSIA" → contains "California" →
+ *      contains "Minnesota" → other (A→Z) → blank
+ *   6. Column D: contains "Pb" → contains "Cd" → other
  *
- * 註：第 5 條「其他」的字母順序不會立刻生效——要等第 6 條的 Pb/Cd 也比完
- * 才輪到它，否則 "Total Pb" 會排到 "TSCA" 後面去。
+ * Note: the alphabetical order for "other" in rule 5 does not apply immediately — it waits
+ * until rule 6 (Pb/Cd) has also been compared. Otherwise "Total Pb" would sort after "TSCA".
  *
- * 【排版】
- *   - D 欄寬 = 70 字元
- *   - 列高由 D 欄決定（下限 33 pt）
- *   - E 欄寬：收到「剛好不超過 D 的高度」的最小寬度（20～60 字元）
- *   - D、H、I 欄開啟自動換行，列高會依這幾欄的內容自動長高
+ * ── Layout ──
+ *   - Column D width = 70 characters
+ *   - Row height is driven by column D (minimum 33 pt)
+ *   - Column E width: the smallest width that does not exceed the height of D (20–60 characters)
+ *   - Columns D, H, I have wrap text enabled; row height grows with their content
  *
- * 注意：排序是把測試表的儲存格重新排列，公式會被寫成值。
+ * Note: sorting rearranges test-table cells; formulas are written back as values.
  *
- * 安裝：Excel → Automate → New Script → 貼上 → 改名 → Save
+ * Install: Excel → Automate → New Script → paste → rename → Save
  *
- * 執行前不用先選取：F7 的 "Breakdown version" 是表頭，程式會用它找出整張測試表，
- * 自動把 A8:I<最後一列> 當作排序範圍（不含表頭）。
+ * No need to select anything before running: F7's "Breakdown version" is the header.
+ * The script uses it to find the whole test table and treats A8:I<last row> as the
+ * sort range (header excluded).
  */
 
 type CellValue = string | number | boolean;
 
 function main(workbook: ExcelScript.Workbook): void {
-  const sheet: ExcelScript.Worksheet = workbook.getActiveWorksheet(); //Get the active worksheet
+  const sheet: ExcelScript.Worksheet = workbook.getActiveWorksheet(); // Get the active worksheet
 
-  const dataRange: ExcelScript.Range | undefined = findTestRange(sheet); // 找出測試表範圍（A8:I<最後一列>，不含表頭）
+  const dataRange: ExcelScript.Range | undefined = findTestRange(sheet); // Find the test-table range (A8:I<last row>, header excluded)
   if (!dataRange) {
     return;
   }
 
-  sortTestRange(sheet, dataRange); // 排序測試表範圍（A8:I<最後一列>，不含表頭）
-  layoutTestRange(sheet, dataRange); // 排版測試表範圍（A8:I<最後一列>，不含表頭）
+  sortTestRange(sheet, dataRange); // Sort the test-table range (A8:I<last row>, header excluded)
+  layoutTestRange(sheet, dataRange); // Lay out the test-table range (A8:I<last row>, header excluded)
 }
 
 function findTestRange(sheet: ExcelScript.Worksheet): ExcelScript.Range | undefined {
-  // ── 自動找出測試表範圍（不用手動選取）────────────────
-  // F7 固定是表頭，F7 = "Breakdown version"（用 F 欄做錨點）。
-  // getSurroundingRegion() 會由 F7 向外長，直到碰到空白列／空白欄為止：
-  // 只用它來算列數；闊度固定取 A–I 九欄（H:I 是合併格，I 自己沒有值，
-  // surrounding region 可能只數到 H）。再扣掉 header。
+  // ── Find the test-table range automatically (no manual selection) ────────
+  // F7 is always the header: F7 = "Breakdown version" (column F is the anchor).
+  // getSurroundingRegion() grows from F7 until it hits blank rows/columns:
+  // We only use it to count rows. Width is fixed to A–I (9 columns): H:I is merged and I has no value,
+  // so the surrounding region may only reach H. Then subtract the header row.
   const headerCell: ExcelScript.Range = sheet.getRange("F7");
   const headerText: string = String(headerCell.getValue()).trim();
   if (headerText !== "Breakdown version") {
@@ -60,9 +61,9 @@ function findTestRange(sheet: ExcelScript.Worksheet): ExcelScript.Range | undefi
     return undefined;
   }
   const table: ExcelScript.Range = headerCell.getSurroundingRegion();
-  const startRow: number = table.getRowIndex() + 1; // 0-based：第 8 列
-  const rowCount: number = table.getRowCount() - 1;  // 扣掉第 7 列 header
-  const dataRange: ExcelScript.Range = sheet.getRangeByIndexes(startRow, 0, rowCount, 9); // A–I 九欄
+const startRow: number = table.getRowIndex() + 1; // 0-based: row 8
+const rowCount: number = table.getRowCount() - 1;  // subtract the row-7 header
+const dataRange: ExcelScript.Range = sheet.getRangeByIndexes(startRow, 0, rowCount, 9); // columns A–I (9 columns)
 
   console.log("自動範圍：" + dataRange.getAddress() + "（" + rowCount + " 列）");
 
@@ -78,39 +79,39 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
   const rowCount: number = dataRange.getRowCount();
 
   // ══════════════════════════════════════════════════════
-  // 第一部分：排序
+  // Part 1: Sorting
   // ══════════════════════════════════════════════════════
 
-  // ┄ [SORT:CODE:BEGIN]（test-sort.js 會抽這段來跑，標記不要刪）
-  // 欄位代號（0 = A）：排序用到的四欄
+  // ┄ [SORT:CODE:BEGIN] (test-sort.js extracts this block to run; keep the marker)
+  // Column constants (0 = A): the four columns used for sorting
   const COL = { lab: 0, shortName: 1, country: 2, testName: 3 };
-  // 整段排序的流程只有三步：
-  //   1. 把要用來比較的 A–D 欄讀成 keys，把整列資料讀成 values
-  //   2. 把「第幾列」的編號 order = [0, 1, 2, …] 依六條規則排序
-  //   3. 照 order 的次序把 values 的列重新排好，一次寫回測試表範圍
-  // 下面用 rank 函式把「文字」換成「等級數字」，讓 sort 只要比數字就好。
+  // The sorting flow has three steps:
+  //   1. Read columns A–D into keys for comparison, and the full rows into values
+  //   2. Sort the row numbers order = [0, 1, 2, …] using the six rules
+  //   3. Reorder the rows of values by order and write them back to the test-table range
+  // The rank functions below turn text into level numbers, so sort only has to compare numbers.
 
   function norm(value: CellValue): string {
-    // 先把值變成字串、去掉前後空白、全部轉大寫。
-    // 這樣 " s8e " 和 "S8E" 會被當成一樣，比對時就不分大小寫。
-    // 注意：這只是拿來比較的副本；最後寫回去的還是 values 裡原本的值。
+    // Convert the value to a string, trim it, and uppercase it.
+    // This makes " s8e " and "S8E" equal, so comparisons are case-insensitive.
+    // Note: this is only a copy for comparison; the original value in values is written back.
     return String(value).trim().toUpperCase();
   }
 
-  // 排序鍵讀 A(lab)、B(shortName)、C(country)、D(testName) 四欄（D 用兩次：先看塗層/基材，再看法規、再看作物質）
-  // getRangeByIndexes(起始列, 起始欄, 列數, 欄數)：
-  //   這裡是「從 startRow 開始、第 0 欄（A）開始、共 rowCount 列、4 欄寬」。
-  // keys[i] 和 values[i] 是同一列的資料：前者只有 A–D，後者是整列 A–最後一欄。
+  // Sort keys come from A(lab), B(shortName), C(country), D(testName); D is used again for coating/substrate, standard, and substance.
+  // getRangeByIndexes(startRow, startCol, rowCount, colCount):
+  //   here: from startRow, column 0 (A), for rowCount rows, 4 columns wide.
+  // keys[i] and values[i] are the same row: keys has A–D only; values is the full row A through the last column.
   const keyRange: ExcelScript.Range = sheet.getRangeByIndexes(startRow, COL.lab, rowCount, COL.testName + 1);
   const keys: CellValue[][] = keyRange.getValues();
   const values: CellValue[][] = dataRange.getValues();
 
-  // 2) B(shortName) 欄：依 Short name 優先順序表排序
-  // 數字越小排越前。
-  // 這個等級就是 short name 在下面 priority 陣列裡的位置（index）：
-  //   1. priority 只建立一次
-  //   2. 一開頭就把 priority 做成 Map（short name -> index）
-  //   3. rankB 只做 Map 查表，不用每次都掃 125 個字串
+  // 2) Column B (shortName): sort by the Short name priority list
+  // Smaller number = earlier position.
+  // The rank is the short name index in the priority array below:
+  //   1. Build priority only once
+  //   2. At the start, turn priority into a Map (short name -> index)
+  //   3. rankB only does a Map lookup; it does not scan 125 strings on every call
   const priority: string[] = [
     "S8E", "S19E", "S19E-OT", "Cr3+6", "ExHM", "Ex-HM", "THM", "THM-Mic",
     "Boric", "Cr-GRAS", "NIOSH", "Wipe", "Ni-Spot", "Ni-ST", "Ni-R",
@@ -137,83 +138,94 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     "Other tests"
   ];
 
-  // 用 priority 造 lookup table：key = short name，value = ranking。
+  // Build a lookup table from priority: key = short name, value = ranking.
   const SHORT_NAME_RANK: Map<string, number> = new Map<string, number>();
   for (let i: number = 0; i < priority.length; i++) {
     SHORT_NAME_RANK.set(priority[i], i);
   }
 
-  // 這三個不是真的 short name，是 priority 裡面用來「佔位」的等級：
-  // 未列在 priority 的 SM-…、JFSL-…、以及其他測試，會分別歸入這一級。
-  // 用 indexOf 找它們在 priority 的位置，而不是寫死數字；
-  // 以後在 priority 加減項目，這些等級會自動跟着移動。
+  // These three are not real short names; they are placeholder ranks in priority:
+  // Short names not in priority: SM-…, JFSL-…, and other tests each go to one of these levels.
+  // Use indexOf to find their positions in priority instead of hard-coding numbers;
+  // adding or removing items in priority moves these ranks automatically.
   const SM_OTHER_RANK: number = priority.indexOf('Other "SM-" related tests');
   const JFSL_OTHER_RANK: number = priority.indexOf('"JFSL-" related tests');
   const OTHER_TEST_RANK: number = priority.indexOf('Other tests');
   if (SM_OTHER_RANK < 0 || JFSL_OTHER_RANK < 0 || OTHER_TEST_RANK < 0) {
     throw new Error("rankB priority table is missing an 'other' group label");
   }
-  // 沒有 short name（空白儲存格）排最後。它的等級 = priority 的長度（全部等級之後）。
+  // A missing short name (blank cell) goes last. Its rank = priority.length (after all levels).
   const BLANK_RANK: number = priority.length;
 
   function rankB(value: CellValue): number {
     const t: string = String(value);
 
-    // 第一步：空白格排在最後。
+    // Step 1: a blank cell goes last.
     if (t === "") return BLANK_RANK;
 
-    // 第二步：priority 表裡有這個短名 → 直接回傳它的 index。
-    // Map.get 回傳 number 或 undefined：undefined 代表「表裡沒有」。
+    // Step 2: the short name is in the priority table → return its index directly.
+    // Map.get returns number or undefined; undefined means "not in the table".
     const exact: number | undefined = SHORT_NAME_RANK.get(t);
     if (exact !== undefined) return exact;
 
-    // 第三步：表裡沒有的名字，看開頭字首分組（同組稍後按字母排）：
-    //   SM-…   → 「Other SM-」那一級
-    //   JFSL-… → 「Other JFSL-」那一級
+    // Step 3: names not in the table fall into prefix groups (sorted alphabetically in the group later):
+    //   SM-…   → the "Other SM-" rank
+    //   JFSL-… → the "Other JFSL-" rank
     if (t.indexOf("SM-") === 0) return SM_OTHER_RANK;
     if (t.indexOf("JFSL-") === 0) return JFSL_OTHER_RANK;
 
-    // 其他未列出的名字 → 最後的「Other tests」那一級。
+    // Any other unlisted name → the final "Other tests" rank.
     return OTHER_TEST_RANK;
   }
 
-  // 4) C 欄：Country → country group 的排序等級
-  // 等級 = Country group 的 priority（1 最前，9 最後）：
-  //   1 United States → 2 Canada → 3 Europe → 4 Other European countries
-  //   → 5 Australia / New Zealand → 6 Other Asian countries
-  //   → 7 Other Middle East countries → 8 Other countries → 9 International
-  // 同一 group 內按 country 字母排（下面的比較器做）。
-  // 表上沒有列的 country（例如舊檔見到的 North-America）當「Other countries」；
-  // 空白排最後（等級 10）。
-  const COUNTRY_GROUPS: { priority: number; countries: string[] }[] = [
-    { priority: 1, countries: ["United States"] },
-    { priority: 2, countries: ["Canada"] },
-    { priority: 3, countries: ["Europe"] },
-    { priority: 4, countries: [
-      "United Kingdom", "Denmark", "France", "Germany", "Italy", "Netherlands",
-      "Norway", "Sweden", "Switzerland", "Spain", "Czech Republic"
-    ] },
-    { priority: 5, countries: ["Australia", "New Zealand"] },
-    { priority: 6, countries: [
-      "South Korea", "Taiwan, China", "China", "Hong Kong SAR, China", "Japan",
-      "Singapore", "Malaysia", "Thailand", "Vietnam"
-    ] },
-    { priority: 7, countries: [
-      "United Arab Emirates", "Saudi Arabia", "Bahrain", "Kuwait", "Qatar", "Oman", "Jordan"
-    ] },
-    { priority: 8, countries: ["Brazil", "Mercosur"] },
-    { priority: 9, countries: ["International"] }
+  // 4) Column C: sort countries by COUNTRY_PRIORITY order
+  // The index in the priority array is the rank (0 first), same as rankB.
+  // Each country appears only once in the list; countries not listed (e.g. North-America in older files)
+  // go after all known countries, and blanks one level after that.
+  const COUNTRY_PRIORITY: string[] = [
+    "United States",
+    "Canada",
+    "Europe",
+    "United Kingdom",
+    "Denmark",
+    "France",
+    "Germany",
+    "Italy",
+    "Netherlands",
+    "Norway",
+    "Sweden",
+    "Switzerland",
+    "Spain",
+    "Czech Republic",
+    "Australia",
+    "New Zealand",
+    "South Korea",
+    "Taiwan, China",
+    "China",
+    "Hong Kong SAR, China",
+    "Hong Kong SAR China",
+    "Japan",
+    "Singapore",
+    "Malaysia",
+    "Thailand",
+    "Vietnam",
+    "United Arab Emirates",
+    "Saudi Arabia",
+    "Bahrain",
+    "Kuwait",
+    "Qatar",
+    "Oman",
+    "Jordan",
+    "Brazil",
+    "Mercosur",
+    "International"
   ];
   const COUNTRY_RANK: Map<string, number> = new Map<string, number>();
-  for (let g: number = 0; g < COUNTRY_GROUPS.length; g++) {
-    for (let c: number = 0; c < COUNTRY_GROUPS[g].countries.length; c++) {
-      COUNTRY_RANK.set(COUNTRY_GROUPS[g].countries[c], COUNTRY_GROUPS[g].priority);
-    }
+  for (let i: number = 0; i < COUNTRY_PRIORITY.length; i++) {
+    COUNTRY_RANK.set(COUNTRY_PRIORITY[i], i);
   }
-  // 舊 BD 檔的香港寫法沒有逗號（Hong Kong SAR China）；同一個 group 6。
-  COUNTRY_RANK.set("Hong Kong SAR China", 6);
-  const OTHER_COUNTRY_RANK: number = 8;
-  const BLANK_COUNTRY_RANK: number = 10;
+  const OTHER_COUNTRY_RANK: number = COUNTRY_PRIORITY.length;
+  const BLANK_COUNTRY_RANK: number = COUNTRY_PRIORITY.length + 1;
 
   function rankC(value: CellValue): number {
     const t: string = String(value);
@@ -225,10 +237,10 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     return OTHER_COUNTRY_RANK;
   }
 
-  // 3) D 欄：Surface Coating / Substrate / 其他
-  // D 欄會分三次看：先看這一段叫什麼（塗層／基材／其他），
-  // 之後再看法規類別，最後才看 Pb/Cd。
-  // D_COAT_OTHERS 是「其他」的等級，命名起來讓下面 alpha 的邏輯讀得懂。
+  // 3) Column D: Surface Coating / Substrate / other
+  // Column D is checked three times: first what this part is (coating / substrate / other),
+  // then the regulation category, and finally Pb/Cd.
+  // D_COAT_OTHERS is the rank for "other"; the name makes the alpha logic below easier to read.
   const D_COAT_OTHERS: number = 2;
   function rankDCoating(value: CellValue): number {
     const t: string = norm(value);
@@ -237,10 +249,10 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     return D_COAT_OTHERS;
   }
 
-  // 5) D 欄：ASTM / 16 CFR / CPSIA / California / Minnesota / 其他 / 空白
-  // 「其他」等級是 D_STD_OTHERS（5）、空白是 6。
-  // 注意：其他（5）和空白（6）不是按字母排，字母只會在同為「其他」時才出場，
-  // 而且它的比較要等到第 6 條 Pb/Cd 也比完——這段在下面的 sort 裡有註解。
+  // 5) Column D: ASTM / 16 CFR / CPSIA / California / Minnesota / other / blank
+  // The "other" rank is D_STD_OTHERS (5); blank is 6.
+  // Note: other (5) and blank (6) are not sorted alphabetically. Letters only come in when both are "other",
+  // and that comparison waits until rule 6 (Pb/Cd) is also tied — see the note in sort below.
   const D_STD_OTHERS: number = 5;
   function rankDStd(value: CellValue): number {
     const t: string = norm(value);
@@ -253,9 +265,9 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     return D_STD_OTHERS;
   }
 
-  // 6) D 欄：Pb / Cd / 其他
-  // 含 "PB" → 0、含 "CD" → 1，其餘都是 2。
-  // 因為已經 norm 轉大寫，這裡用 indexOf("PB") 就能不分大小寫找到。
+  // 6) Column D: Pb / Cd / other
+  // contains "PB" → 0, contains "CD" → 1, everything else → 2.
+  // norm has already uppercased it, so indexOf("PB") is case-insensitive.
   function rankDSubstance(value: CellValue): number {
     const t: string = norm(value);
     if (t.indexOf("PB") >= 0) return 0;
@@ -264,43 +276,43 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
   }
 
   const order: number[] = [];
-  // order = [0, 1, 2, …, rowCount - 1]：每個位置先放「原本的列號」。
-  // 我們不動資料，只把這一串列號排序；排完它代表「新的第幾列要拿原本哪一列」。
+  // order = [0, 1, 2, …, rowCount - 1]: each position starts with its original row number.
+  // We do not move the data; we only sort this list of row numbers. Afterwards it says which original row goes in each new position.
   for (let i: number = 0; i < rowCount; i++) {
     order.push(i);
   }
 
-  // B 欄等級每列先算一次放進 bRanks。
-  // 比較器每次比較兩列時，直接用 bRanks[x]、bRanks[y]，
-  // 不用每次比較都再 norm + Map lookup 一次。
+  // Precompute each row B rank into bRanks.
+  // The comparator can use bRanks[x] / bRanks[y] directly,
+  // instead of running norm + Map lookup again on every comparison.
   const bRanks: number[] = [];
   for (let i: number = 0; i < rowCount; i++) {
     bRanks.push(rankB(keys[i][COL.shortName]));
   }
 
   order.sort((x: number, y: number) => {
-    // 這個比較函式是 sort 的核心：回傳負數 → x 排前面、正數 → y 排前面、
-    // 0 → 分不出勝負（交回給 sort，平手時會保持原本的次序）。
-    // 程式是一層層往下問：上一條規則分不出勝負，才輪到下一條。
-    // x、y 都是「原本的列號」，所以 keys[x] 就是 x 那一列的 A–D 欄值。
+    // This comparator is the core of sort: negative → x comes first, positive → y comes first,
+    // 0 → tied (sort keeps the original order when tied).
+    // The code walks down the rules: the next rule runs only when the previous one ties.
+    // x and y are original row numbers, so keys[x] is the A–D values of row x.
 
     // 1) A
-    // 第 1 條：A 欄按字母 A→Z。字串的 < 和 > 是逐字比較代碼順序，
-    // 因為 norm 已轉大寫，所以是「不計大小寫」的字母序。
+    // Rule 1: column A alphabetical A→Z. String < and > compare character code order;
+    // because norm uppercases, this is case-insensitive alphabetical order.
     const a1: string = norm(keys[x][COL.lab]);
     const a2: string = norm(keys[y][COL.lab]);
     if (a1 < a2) return -1;
     if (a1 > a2) return 1;
 
     // 2) B
-    // 第 2 條：B 欄照 rankB 的等級排；同一等級按字母 A→Z 分先後。
+    // Rule 2: column B by rankB; within the same rank, alphabetical A→Z.
     const b1r: number = bRanks[x];
     const b2r: number = bRanks[y];
     if (b1r !== b2r) return b1r - b2r;
-    // 同一個 rank 的話（空白除外）按字母 A→Z 分先後。
-    // priority 表內的名字同級＝同一個名字，字母比較不會改變次序；
-    // 真正會用到這一步的是「其他 SM-」「其他 JFSL-」「Other tests」這三組。
-    // 空白全部同級，不用比字母，直接交給下一條規則。
+    // Same rank (except blank) → alphabetical A→Z.
+    // Priority-list names are unique, so equal rank = same name; letters do not change the order.
+    // This step matters for the "Other SM-", "Other JFSL-", and "Other tests" groups.
+    // All blanks share a rank; they need no letter comparison and go on to the next rule.
     if (b1r !== BLANK_RANK) {
       const b1: string = norm(keys[x][COL.shortName]);
       const b2: string = norm(keys[y][COL.shortName]);
@@ -308,15 +320,15 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
       if (b1 > b2) return 1;
     }
 
-    // 3) D：Surface Coating / Substrate
-    // 第 3 條：D 欄，Surface Coating 最先、Substrate 次之、其他最後。
+    // 3) D: Surface Coating / Substrate
+    // Rule 3: column D — Surface Coating first, Substrate next, other last.
     const d1c: number = rankDCoating(keys[x][COL.testName]);
     const d2c: number = rankDCoating(keys[y][COL.testName]);
     if (d1c !== d2c) return d1c - d2c;
 
     // 4) C
-    // 第 4 條：C 欄按照 country group 的 priority 排。
-    // 同一 group（例如 Other European countries）內按 country 字母 A→Z。
+    // Rule 4: column C in COUNTRY_PRIORITY order (rankC returns the index).
+    // Same rank only happens for unknown countries or the two Hong Kong spellings; sort alphabetically there.
     const c1r: number = rankC(keys[x][COL.country]);
     const c2r: number = rankC(keys[y][COL.country]);
     if (c1r !== c2r) return c1r - c2r;
@@ -327,19 +339,19 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
       if (c1 > c2) return 1;
     }
 
-    // 5) D：ASTM / 16 CFR / CPSIA / California / Minnesota
-    // 第 5 條：D 欄的法規類別。先照 rankDStd 的等級分組。
+    // 5) D: ASTM / 16 CFR / CPSIA / California / Minnesota
+    // Rule 5: the regulation category in column D. First sort by rankDStd level.
     const d1s: number = rankDStd(keys[x][COL.testName]);
     const d2s: number = rankDStd(keys[y][COL.testName]);
     if (d1s !== d2s) return d1s - d2s;
 
-    // 第 5 條的「其他」有個小陷阱：規則說「其他」要按字母排，
-    // 但條列的順序是：先比第 5 條（法規）、再比第 6 條（Pb/Cd）、
-    // 之後才輪到第 5 條「其他」的字母序。
-    // 所以這裡只先算出字母比較的結果（-1 / 0 / 1）存進 alpha，先不 return；
-    // 要等第 6 條也比完、仍然是平手，最後才拿 alpha 來決勝負。
-    // （若現在就 return，Total Pb 會跟 TSCA 這類「其他」混在一起按字母排，
-    //   而不是先分成 Pb 一組、Cd 一組。）
+    // There is a subtlety with "other" in rule 5: the rule says to sort "other" alphabetically,
+    // but the rules are applied in this order: rule 5 (standard), then rule 6 (Pb/Cd),
+    // and only then the alphabetical order for rule-5 "other".
+    // So only compute the alphabetical result (-1 / 0 / 1), store it in alpha, and do not return yet;
+    // after rule 6 is compared and still tied, alpha decides.
+    // (If we returned now, "Total Pb" would mix with other names like "TSCA" alphabetically,
+    //   instead of grouping Pb first and then Cd.)
     let alpha: number = 0;
     if (d1s === D_STD_OTHERS) {
       const t1: string = norm(keys[x][COL.testName]);
@@ -348,28 +360,28 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
       else if (t1 > t2) alpha = 1;
     }
 
-    // 6) D：Pb / Cd
-    // 第 6 條：含 PB → 含 CD → 其他。到這裡才輪到 Pb/Cd 分組。
+    // 6) D: Pb / Cd
+    // Rule 6: contains PB → contains CD → other. Pb/Cd grouping happens here.
     const d1p: number = rankDSubstance(keys[x][COL.testName]);
     const d2p: number = rankDSubstance(keys[y][COL.testName]);
     if (d1p !== d2p) return d1p - d2p;
 
-    // 最後才用第 5 條「其他」的字母順序
-    // 到這裡中間幾層都平手了，才輪到剛剛暫存的 alpha。
-    // 若 alpha 也是 0（字母也一樣），才會走到下面的最後一關。
+    // Finally, use the alphabetical order for rule-5 "other".
+    // All the middle rules have tied by now, so the saved alpha is used.
+    // If alpha is also 0 (same letters), the final check below runs.
     if (alpha !== 0) return alpha;
 
-    // 穩定排序
-    // 六條規則全都分不出勝負 → 用原本的列號 x - y 排。
-    // 小列號放前面，代表同分的列保持它們在原表裡本來的上下次序。
-    // JavaScript 的 sort 本身已經穩定，這行是把「同分就照原次序」明寫出來。
+    // Stable sort
+    // All six rules tie → sort by original row number x - y.
+    // Smaller row number first, so tied rows keep their original top-to-bottom order.
+    // JavaScript sort is already stable; this line states "keep original order on a tie" explicitly.
     return x - y;
   });
 
   const out: CellValue[][] = [];
-  // 把排好的列號換回真正的資料：order[k] 是「第 k 位要放哪一列」。
-  // 例如 order 是 [2, 0, 1]，就輸出 [values[2], values[0], values[1]]。
-  // 最後一次 setValues 寫回測試表範圍（整列一起搬，而不是逐列寫）。
+  // Turn the sorted row numbers back into real data: order[k] says which original row goes in position k.
+  // For example, order [2, 0, 1] outputs [values[2], values[0], values[1]].
+  // Finally setValues writes the whole test-table range back (whole rows at once, not row by row).
   for (let k: number = 0; k < order.length; k++) {
     out.push(values[order[k]]);
   }
@@ -383,31 +395,31 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
   const rowCount: number = dataRange.getRowCount();
 
   // ══════════════════════════════════════════════════════
-  // 第二部分：排版
-  //   目標：不切字、不取消自動換行的前提下，把測試表的列高壓到最低。
-  //   手段：D 40–100、E 15–40、H+I 合計 30–50（單位＝Excel 欄寬字元數；只調 I，H 固定）。
-  //   作法：先把三處寬度開到最大 → autofitRows 量出「理論最低列高」，
-  //         再把各欄收到「還能維持同樣列高」的最小寬度（不浪費寬度）。
-  //   D／E 不是合併格 → 交給 autofitRows；H:I 是合併格 → 自己估（每行 16.5pt）。
+  // Part 2: Layout
+  //   Goal: make the test-table rows as short as possible without clipping text or turning off wrap.
+  //   Tools: D 40–100, E 15–40, H+I total 30–50 (unit: Excel column-width characters; only I changes, H fixed).
+  //   Method: open all three widths to maximum → autofitRows measures the theoretical minimum row height,
+  //           then shrink each column to the smallest width that keeps the same row height (no wasted width).
+  //   D/E are not merged → let autofitRows handle them; H:I is merged → estimate ourselves (16.5pt per line).
   // ══════════════════════════════════════════════════════
 
-  // ┄ [LAYOUT:CODE:BEGIN]（test-layout.js 會抽這段來跑，標記不要刪）
-  // ── 可調參數（單位：寬度 = Excel 字元數，高度 = pt）────────
-  const D_MIN_CH: number = 40;      // D 欄最窄
-  const D_MAX_CH: number = 100;     // D 欄最寬
-  const E_MIN_CH: number = 15;      // E 欄最窄
-  const E_MAX_CH: number = 40;      // E 欄最寬
-  const HI_MIN_CH: number = 30;     // H+I 合計參考下限（低於此只提示，不會強迫加寬）
-  const HI_MAX_CH: number = 50;     // H+I 合計最寬（只調 I，H 固定）
-  const MIN_ROW_PT: number = 33;    // 列高下限
-  const LINE_PT: number = 16.5;     // H:I 每一行文字的高度
-  const FILL: number = 0.88;        // 可用寬度打折，寧可早換行也不要被切
-  const EPS_PT: number = 0.51;      // 列高比較容差（Excel 會取整）
-  const WIDTH_STEP_CH: number = 0.5; // 輸出的欄寬一律是 0.5 的倍數（1 就改成 1）
+  // ┄ [LAYOUT:CODE:BEGIN] (test-layout.js extracts this block to run; keep the marker)
+  // ── Tunable parameters (width = Excel character units, height = pt) ─────────
+  const D_MIN_CH: number = 40;      // D: minimum width
+  const D_MAX_CH: number = 100;     // D: maximum width
+  const E_MIN_CH: number = 15;      // E: minimum width
+  const E_MAX_CH: number = 40;      // E: maximum width
+  const HI_MIN_CH: number = 30;     // H+I reference minimum (if below, only log a warning; do not force widening)
+  const HI_MAX_CH: number = 50;     // H+I maximum total width (only I is adjusted; H is fixed)
+  const MIN_ROW_PT: number = 33;    // Minimum row height
+  const LINE_PT: number = 16.5;     // Height of one line of text in H:I
+  const FILL: number = 0.88;        // Width discount: prefer wrapping early over clipping
+  const EPS_PT: number = 0.51;      // Row-height comparison tolerance (Excel rounds)
+  const WIDTH_STEP_CH: number = 0.5; // Returned column widths are always multiples of 0.5 (if the step is 1, use 1)
 
-  // Excel 的欄寬：UI（Format → Column Width）顯示「字元數」，可以有兩位小數，例如 24.83；
-  // API 吃「pt」。換算（Excel 自己就是這樣算的，這裡不取整，數值才對得回去）：
-  //   寬度 pt = (字元 * 7 + 5) * 0.75
+  // Excel column width: the UI (Format → Column Width) shows "characters" up to 2 decimals, e.g. 24.83;
+  // the API takes "pt". Conversion (this is how Excel calculates it; do not round here or values will not match back):
+  //   width pt = (characters * 7 + 5) * 0.75
   function charsToPt(ch: number): number {
     return (ch * 7 + 5) * 0.75;
   }
@@ -416,7 +428,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     return c > 1 ? c : 1;
   }
 
-  // 一次讀完 A–L 的內容，避免逐格呼叫 API
+  // Read A–L once to avoid per-cell API calls
   const grid: CellValue[][] = sheet.getRangeByIndexes(startRow, 0, rowCount, 12).getValues();
 
   function cellText(r: number, c: number): string {
@@ -436,7 +448,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     return u;
   }
 
-  // 模擬 Excel 換行：英文按單字、中文逐字，單字比整行寬才硬切
+  // Simulate Excel wrapping: split English by word and Chinese by character; hard-break a word only when wider than the line
   function wrapLineCount(text: string, width: number): number {
     if (width <= 0) return 1;
     let lines: number = 1;
@@ -492,7 +504,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     return lines;
   }
 
-  // 合併區域（沒有就空陣列）
+  // Merged areas (empty array if none)
   const spans: { r1: number; r2: number; c1: number; c2: number }[] = [];
   try {
     const mergedAreas: ExcelScript.RangeAreas = dataRange.getMergedAreas();
@@ -523,11 +535,11 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     return { r1: r, r2: r, c1: c, c2: c };
   }
 
-  // ── 欄位代號：D=3、E=4、H=7、I=8 ────────────────────
+  // ── Column indices: D=3, E=4, H=7, I=8 ────────────────────
   const H_CHARS: number = ptToChars(sheet.getRange("H:H").getFormat().getColumnWidth());
   const I_CURRENT_CH: number = ptToChars(sheet.getRange("I:I").getFormat().getColumnWidth());
-  // H+I 只准擴大、不准縮：下界 = 現在的 I，上限 = 合計 HI_MAX_CH
-  // （H 可能像 24.83 這種小數，所以「對齊 0.5」要對 I，不是對合計）
+  // H+I may only grow, not shrink: lower bound = current I; upper bound = HI_MAX_CH total
+  // (H may be a decimal like 24.83, so "align to 0.5" applies to I, not the total)
   const I_FLOOR_CH: number = I_CURRENT_CH > 1 ? I_CURRENT_CH : 1;
   const I_CAP_CH: number = HI_MAX_CH - H_CHARS;
   const I_MAX_CH: number = I_CAP_CH > I_FLOOR_CH ? I_CAP_CH : I_FLOOR_CH;
@@ -544,7 +556,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     return Math.max(1, wrapLineCount(text, ch * FILL));
   }
 
-  // H:I 合併格：寬度 = H（固定）+ I（可調），回傳這列需要幾行
+  // H:I merged cell: width = H (fixed) + I (adjustable); returns how many lines this row needs
   function linesHI(r: number, hiCh: number): number {
     const sp = spanOf(r, 7);
     const text: string = cellText(sp.r1, sp.c1);
@@ -553,7 +565,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     return Math.max(1, wrapLineCount(text, (H_CHARS + iCh) * FILL));
   }
 
-  // 合併格跨多列時，高度平均分攤
+  // A merged cell spanning several rows shares its height evenly
   function hiRowHeight(r: number, hiCh: number): number {
     const sp = spanOf(r, 7);
     const k: number = sp.r2 - sp.r1 + 1;
@@ -579,13 +591,13 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     return out;
   }
 
-  // 開啟自動換行（H 是 H:I 的左上角，只開 I 沒用）
+  // Enable wrap text (H is the top-left of H:I; enabling only I does nothing)
   const WRAP_COLUMNS: string[] = ["D", "H", "I"];
   for (let w: number = 0; w < WRAP_COLUMNS.length; w++) {
     sheet.getRange(WRAP_COLUMNS[w] + ":" + WRAP_COLUMNS[w]).getFormat().setWrapText(true);
   }
 
-  // ── 步驟 1：寬度全開，量出理論最低列高 ──────────────
+  // ── Step 1: open all widths to maximum; measure the theoretical minimum row height ──────────────
   applyWidths(D_MAX_CH, E_MAX_CH, I_MAX_CH);
   dataRange.getFormat().autofitRows();
   const hAtMax: number[] = readHeights();
@@ -602,7 +614,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     if (t > hStar) hStar = t;
   }
 
-  // ── 步驟 2：收到「還能維持 targetH」的最小寬度 ──────
+  // ── Step 2: find the smallest width that still keeps targetH ──────
   function fitsD(ch: number): boolean {
     for (let i: number = 0; i < rowCount; i++) {
       if (linesIn(3, startRow + i, ch) * LINE_PT > targetH[i] + EPS_PT) return false;
@@ -622,16 +634,16 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     return true;
   }
 
-  // 找「還能維持 targetH」的最小寬度。寬度是連續值（Excel 可到 0.01 字元），
-  // 用二分搜尋；fits 對寬度是單調的（越寬只會越少行），所以二分一定收斂。
+  // Find the smallest width that still keeps targetH. Width is continuous (Excel can use 0.01 characters),
+  // so binary-search; fits is monotonic in width (wider never means more lines), so it converges.
   function snapUp(ch: number, maxCh: number): number {
     return Math.min(maxCh, Math.ceil(ch / WIDTH_STEP_CH) * WIDTH_STEP_CH);
   }
 
   function smallestFitting(minCh: number, maxCh: number, fits: (ch: number) => boolean): number {
-    // 已經塞得下就維持原值（H+I 這條路徑下＝完全不動，避免多擴 0.3 這種沒必要的寬度）
+    // If it already fits, keep the original value (for the H+I path this means no change; avoid widening by 0.3)
     if (fits(minCh)) return minCh;
-    if (!fits(maxCh)) return maxCh;   // 到上限都塞不下，照上限走並由呼叫端警告
+    if (!fits(maxCh)) return maxCh;   // Still does not fit at max: cap at max and let the caller warn
     let lo: number = minCh;
     let hi: number = maxCh;
     for (let k: number = 0; k < 24; k++) {
@@ -643,7 +655,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
         lo = mid;
       }
     }
-    // 往上取到 0.5 的倍數（往上是為了保證塞得下，不會因為取整而少 0.1 就換行）
+    // Round up to a multiple of 0.5 (rounding up guarantees it fits; 0.1 less could wrap)
     return snapUp(hi, maxCh);
   }
 
@@ -652,7 +664,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
   const iCh: number = smallestFitting(I_FLOOR_CH, I_MAX_CH, fitsHI);
   const hiCh: number = H_CHARS + iCh;
 
-  // ── 步驟 3：套用寬度 → autofit → 取三者較大者 ──────
+  // ── Step 3: apply widths → autofit → take the largest of the three ──────
   applyWidths(dCh, eCh, iCh);
   dataRange.getFormat().autofitRows();
   const hAtFinal: number[] = readHeights();
@@ -669,7 +681,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     finalH.push(Math.round(h));
   }
 
-  // ── 步驟 4：套用列高（連續同高的列併成一次寫） ──────
+  // ── Step 4: apply row heights (merge consecutive equal heights into one write) ──────
   let i: number = 0;
   while (i < rowCount) {
     let j: number = i;
