@@ -19,8 +19,8 @@
  *
  * ── Layout ──
  *   - Column D width = 70 characters
- *   - Row height is driven by column D (minimum 33 pt)
- *   - Column E width: the smallest width that does not exceed the height of D (20–60 characters)
+ *   - Row height is driven by column D
+ *   - Column E width: the smallest width that does not exceed the height of D
  *   - Columns D, H, I have wrap text enabled; row height grows with their content
  *
  * Note: sorting rearranges test-table cells; formulas are written back as values.
@@ -434,7 +434,6 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
   // ══════════════════════════════════════════════════════
   // Part 2: Layout
   //   Goal: make the test-table rows as short as possible without clipping text or turning off wrap.
-  //   Tools: D 40–100, E 15–40, H+I total 30–50 (unit: Excel column-width characters; only I changes, H fixed).
   //   Method: open all three widths to maximum → autofitRows measures the theoretical minimum row height,
   //           then shrink each column to the smallest width that keeps the same row height (no wasted width).
   //   D/E are not merged → let autofitRows handle them; H:I is merged → estimate ourselves (16.5pt per line).
@@ -443,11 +442,10 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
   // ┄ [LAYOUT:CODE:BEGIN] (test-layout.js extracts this block to run; keep the marker)
   //region Layout settings and unit conversion
   // ── Tunable parameters (width = Excel character units, height = pt) ─────────
-  const D_MIN_CH: number = 40;      // D: minimum width
-  const D_MAX_CH: number = 100;     // D: maximum width
-  const E_MIN_CH: number = 15;      // E: minimum width
-  const E_MAX_CH: number = 40;      // E: maximum width
-  const HI_MIN_CH: number = 30;     // H+I reference minimum (if below, only log a warning; do not force widening)
+  const D_MIN_CH: number = 40;      // D: minimum width (Test name)
+  const D_MAX_CH: number = 100;     // D: maximum width (Test name)
+  const E_MIN_CH: number = 20;      // E: minimum width (Test point)
+  const E_MAX_CH: number = 40;      // E: maximum width (Test point)
   const HI_MAX_CH: number = 50;     // H+I maximum total width (only I is adjusted; H is fixed)
   const MIN_ROW_PT: number = 33;    // Minimum row height
   const LINE_PT: number = 16.5;     // Height of one line of text in H:I
