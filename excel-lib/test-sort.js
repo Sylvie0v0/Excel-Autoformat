@@ -37,13 +37,31 @@ const fragment = src.slice(begin + 1, end).join("\n");
 
 const CASES = [
   {
-    name: "A 欄 A→Z 主鍵",
+    name: "A 欄未知 Lab code 按字母排",
     rows: [
       ["C", "S8E", "United States", "ASTM F963 Pb", 0],
       ["A", "S19E", "Europe", "16 CFR 1303 Pb", 1],
       ["B", "THM", "Canada", "CPSIA Pb", 2],
     ],
     expected: [1, 2, 0],
+  },
+  {
+    name: "A 欄 Lab code priority → 其他(A→Z) → 空白",
+    rows: [
+      ["C22", "S8E", "United States", "ASTM F963 Pb", 0],
+      ["C15", "S8E", "United States", "ASTM F963 Pb", 1],
+      ["C07", "S8E", "United States", "ASTM F963 Pb", 2],
+      ["Z99", "S8E", "United States", "ASTM F963 Pb", 3],
+      ["C13", "S8E", "United States", "ASTM F963 Pb", 4],
+      ["", "S8E", "United States", "ASTM F963 Pb", 5],
+      ["C11", "S8E", "United States", "ASTM F963 Pb", 6],
+      ["CMHK-C", "S8E", "United States", "ASTM F963 Pb", 7],
+      ["C20", "S8E", "United States", "ASTM F963 Pb", 8],
+      ["AFSH-M", "S8E", "United States", "ASTM F963 Pb", 9],
+      ["C17", "S8E", "United States", "ASTM F963 Pb", 10],
+      ["A99", "S8E", "United States", "ASTM F963 Pb", 11],
+    ],
+    expected: [1, 2, 6, 4, 8, 0, 10, 7, 9, 11, 3, 5],
   },
   {
     name: "B 欄固定順序 → 其他(A→Z) → 空白",

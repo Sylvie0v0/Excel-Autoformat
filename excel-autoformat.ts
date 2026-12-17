@@ -6,18 +6,16 @@
  *
  * ── Sorting rules (single source of truth) ──
  * Sort in this order (move to the next rule only when tied):
- *   1. Column A: A→Z (equal values stay adjacent)
- *   2. Column B: Short name priority list; other SM-/JFSL-/general tests sorted
- *      alphabetically; blanks last
- *   3. Column D: contains "Surface Coating" → contains "Substrate" → other
- *   4. Column C: COUNTRY_PRIORITY order (United States → Canada → Europe → United Kingdom →
- *      Denmark → … → Brazil → Mercosur → International); unknown country → blank
+ *   1. Column A: LAB_CODE_PRIORITY order (C15 → C07 → … → AFSH-M); unknown lab codes → blank
+ *   2. Column B: Short name priority list → blanks last
+ *   3. Column D: Contains "Surface Coating" → contains "Substrate" → other
+ *   4. Column C: Country priority list → blanks last
  *   5. Column D: contains "ASTM" → contains "16 CFR" → contains "CPSIA" → contains "California" →
  *      contains "Minnesota" → other (A→Z) → blank
  *   6. Column D: contains "Pb" → contains "Cd" → other
  *
  * Note: the alphabetical order for "other" in rule 5 does not apply immediately — it waits
- * until rule 6 (Pb/Cd) has also been compared. Otherwise "Total Pb" would sort after "TSCA".
+ * until rule 6 (Pb/Cd) has also been compared, otherwise "Total Pb" would sort after "TSCA".
  *
  * ── Layout ──
  *   - Column D width = 70 characters
@@ -78,11 +76,8 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
   const startRow: number = dataRange.getRowIndex();
   const rowCount: number = dataRange.getRowCount();
 
-  // ══════════════════════════════════════════════════════
-  // Part 1: Sorting
-  // ══════════════════════════════════════════════════════
-
   // ┄ [SORT:CODE:BEGIN] (test-sort.js extracts this block to run; keep the marker)
+  //region Setup — keys, values, norm
   // Column constants (0 = A): the four columns used for sorting
   const COL = { lab: 0, shortName: 1, country: 2, testName: 3 };
   // The sorting flow has three steps:
@@ -92,9 +87,7 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
   // The rank functions below turn text into level numbers, so sort only has to compare numbers.
 
   function norm(value: CellValue): string {
-    // Convert the value to a string, trim it, and uppercase it.
-    // This makes " s8e " and "S8E" equal, so comparisons are case-insensitive.
-    // Note: this is only a copy for comparison; the original value in values is written back.
+    // Trim whitespace and uppercase for case-insensitive comparison
     return String(value).trim().toUpperCase();
   }
 
@@ -105,14 +98,16 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
   const keyRange: ExcelScript.Range = sheet.getRangeByIndexes(startRow, COL.lab, rowCount, COL.testName + 1);
   const keys: CellValue[][] = keyRange.getValues();
   const values: CellValue[][] = dataRange.getValues();
+  //endregion
 
-  // 2) Column B (shortName): sort by the Short name priority list
-  // Smaller number = earlier position.
-  // The rank is the short name index in the priority array below:
-  //   1. Build priority only once
-  //   2. At the start, turn priority into a Map (short name -> index)
-  //   3. rankB only does a Map lookup; it does not scan 125 strings on every call
-  const priority: string[] = [
+  //region Priority lists — single source of order
+  const LAB_CODE_PRIORITY: string[] = [
+    "C15", "C07", "C11", "C13", "C20", "C22", "C17",
+    "CMHK-C", "BVHK-C", "STDG-C", "BVSZ-C", "TSSH-C", "GZTC-C", "SQFS-C",
+    "EMSZ-C", "HQFS-C", "EFFR-C", "CMHK-M", "ALHK-M", "UTLS-M", "AFSH-M"
+  ];
+
+  const SHORT_NAME_PRIORITY: string[] = [
     "S8E", "S19E", "S19E-OT", "Cr3+6", "ExHM", "Ex-HM", "THM", "THM-Mic",
     "Boric", "Cr-GRAS", "NIOSH", "Wipe", "Ni-Spot", "Ni-ST", "Ni-R",
     "Ni-release", "Phth-R", "Phth-C", "BPA", "BPS", "BPA/BPS", "M-BPA",
@@ -138,50 +133,6 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     "Other tests"
   ];
 
-  // Build a lookup table from priority: key = short name, value = ranking.
-  const SHORT_NAME_RANK: Map<string, number> = new Map<string, number>();
-  for (let i: number = 0; i < priority.length; i++) {
-    SHORT_NAME_RANK.set(priority[i], i);
-  }
-
-  // These three are not real short names; they are placeholder ranks in priority:
-  // Short names not in priority: SM-…, JFSL-…, and other tests each go to one of these levels.
-  // Use indexOf to find their positions in priority instead of hard-coding numbers;
-  // adding or removing items in priority moves these ranks automatically.
-  const SM_OTHER_RANK: number = priority.indexOf('Other "SM-" related tests');
-  const JFSL_OTHER_RANK: number = priority.indexOf('"JFSL-" related tests');
-  const OTHER_TEST_RANK: number = priority.indexOf('Other tests');
-  if (SM_OTHER_RANK < 0 || JFSL_OTHER_RANK < 0 || OTHER_TEST_RANK < 0) {
-    throw new Error("rankB priority table is missing an 'other' group label");
-  }
-  // A missing short name (blank cell) goes last. Its rank = priority.length (after all levels).
-  const BLANK_RANK: number = priority.length;
-
-  function rankB(value: CellValue): number {
-    const t: string = String(value);
-
-    // Step 1: a blank cell goes last.
-    if (t === "") return BLANK_RANK;
-
-    // Step 2: the short name is in the priority table → return its index directly.
-    // Map.get returns number or undefined; undefined means "not in the table".
-    const exact: number | undefined = SHORT_NAME_RANK.get(t);
-    if (exact !== undefined) return exact;
-
-    // Step 3: names not in the table fall into prefix groups (sorted alphabetically in the group later):
-    //   SM-…   → the "Other SM-" rank
-    //   JFSL-… → the "Other JFSL-" rank
-    if (t.indexOf("SM-") === 0) return SM_OTHER_RANK;
-    if (t.indexOf("JFSL-") === 0) return JFSL_OTHER_RANK;
-
-    // Any other unlisted name → the final "Other tests" rank.
-    return OTHER_TEST_RANK;
-  }
-
-  // 4) Column C: sort countries by COUNTRY_PRIORITY order
-  // The index in the priority array is the rank (0 first), same as rankB.
-  // Each country appears only once in the list; countries not listed (e.g. North-America in older files)
-  // go after all known countries, and blanks one level after that.
   const COUNTRY_PRIORITY: string[] = [
     "United States",
     "Canada",
@@ -220,6 +171,90 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     "Mercosur",
     "International"
   ];
+  //endregion
+
+  //region 1 Lab code priority (Col A)
+  const LAB_CODE_RANK: Map<string, number> = new Map<string, number>();
+  for (let i: number = 0; i < LAB_CODE_PRIORITY.length; i++) {
+    LAB_CODE_RANK.set(LAB_CODE_PRIORITY[i], i);
+  }
+  const OTHER_LAB_CODE_RANK: number = LAB_CODE_PRIORITY.length;
+  const BLANK_LAB_CODE_RANK: number = LAB_CODE_PRIORITY.length + 1;
+
+  function rankA(value: CellValue): number {
+    const t: string = String(value);
+    if (t === "") return BLANK_LAB_CODE_RANK;
+
+    const exact: number | undefined = LAB_CODE_RANK.get(t);
+    if (exact !== undefined) return exact;
+
+    return OTHER_LAB_CODE_RANK;
+  }
+  //endregion
+
+  //region 2 Short name priority (Col B)
+  // 2) Column B (shortName): sort by the Short name priority list
+  // Smaller number = earlier position.
+  // The rank is the short name index in the SHORT_NAME_PRIORITY array above
+  // Build a lookup table from SHORT_NAME_PRIORITY: key = short name, value = ranking.
+  const SHORT_NAME_RANK: Map<string, number> = new Map<string, number>();
+  for (let i: number = 0; i < SHORT_NAME_PRIORITY.length; i++) {
+    SHORT_NAME_RANK.set(SHORT_NAME_PRIORITY[i], i);
+  }
+
+  // These three are not real short names; they are placeholder ranks in SHORT_NAME_PRIORITY:
+  // Short names not in SHORT_NAME_PRIORITY: SM-…, JFSL-…, and other tests each go to one of these levels.
+  // Use indexOf to find their positions in SHORT_NAME_PRIORITY instead of hard-coding numbers;
+  // adding or removing items in SHORT_NAME_PRIORITY moves these ranks automatically.
+  const SM_OTHER_RANK: number = SHORT_NAME_PRIORITY.indexOf('Other "SM-" related tests');
+  const JFSL_OTHER_RANK: number = SHORT_NAME_PRIORITY.indexOf('"JFSL-" related tests');
+  const OTHER_TEST_RANK: number = SHORT_NAME_PRIORITY.indexOf('Other tests');
+  if (SM_OTHER_RANK < 0 || JFSL_OTHER_RANK < 0 || OTHER_TEST_RANK < 0) {
+    throw new Error("rankB priority table is missing an 'other' group label");
+  }
+  // A missing short name (blank cell) goes last.
+  const BLANK_RANK: number = SHORT_NAME_PRIORITY.length;
+
+  function rankB(value: CellValue): number {
+    const t: string = String(value);
+
+    // Step 1: a blank cell goes last.
+    if (t === "") return BLANK_RANK;
+
+    // Step 2: the short name is in the priority table → return its index directly.
+    // Map.get returns number or undefined; undefined means "not in the table".
+    const exact: number | undefined = SHORT_NAME_RANK.get(t);
+    if (exact !== undefined) return exact;
+
+    // Step 3: names not in the table fall into prefix groups (sorted alphabetically in the group later):
+    //   SM-…   → the "Other SM-" rank
+    //   JFSL-… → the "Other JFSL-" rank
+    if (t.indexOf("SM-") === 0) return SM_OTHER_RANK;
+    if (t.indexOf("JFSL-") === 0) return JFSL_OTHER_RANK;
+
+    // Any other unlisted name → the final "Other tests" rank.
+    return OTHER_TEST_RANK;
+  }
+  //endregion
+
+  //region 3 Test name — Surface Coating / Substrate (col D)
+  // 3) Column D: Surface Coating / Substrate / other
+  // Column D is checked three times: first what this part is (coating / substrate / other),
+  // then the regulation category, and finally Pb/Cd.
+  // D_COAT_OTHERS is the rank for "other"; the name makes the alpha logic below easier to read.
+  const D_COAT_OTHERS: number = 2;
+  function rankDCoating(value: CellValue): number {
+    const t: string = norm(value);
+    if (t.indexOf("SURFACE COATING") >= 0) return 0;
+    if (t.indexOf("SUBSTRATE") >= 0) return 1;
+    return D_COAT_OTHERS;
+  }
+  //endregion
+
+  //region 4 Country priority (col C)
+  // 4) Column C: sort countries by COUNTRY_PRIORITY order
+  // The index in COUNTRY_PRIORITY above is the rank.
+  // go after all known countries, and blanks one level after that.
   const COUNTRY_RANK: Map<string, number> = new Map<string, number>();
   for (let i: number = 0; i < COUNTRY_PRIORITY.length; i++) {
     COUNTRY_RANK.set(COUNTRY_PRIORITY[i], i);
@@ -236,19 +271,9 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
 
     return OTHER_COUNTRY_RANK;
   }
+  //endregion
 
-  // 3) Column D: Surface Coating / Substrate / other
-  // Column D is checked three times: first what this part is (coating / substrate / other),
-  // then the regulation category, and finally Pb/Cd.
-  // D_COAT_OTHERS is the rank for "other"; the name makes the alpha logic below easier to read.
-  const D_COAT_OTHERS: number = 2;
-  function rankDCoating(value: CellValue): number {
-    const t: string = norm(value);
-    if (t.indexOf("SURFACE COATING") >= 0) return 0;
-    if (t.indexOf("SUBSTRATE") >= 0) return 1;
-    return D_COAT_OTHERS;
-  }
-
+  //region 5 Test name — standard / regulation (col D)
   // 5) Column D: ASTM / 16 CFR / CPSIA / California / Minnesota / other / blank
   // The "other" rank is D_STD_OTHERS (5); blank is 6.
   // Note: other (5) and blank (6) are not sorted alphabetically. Letters only come in when both are "other",
@@ -264,7 +289,9 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     if (t === "") return 6;
     return D_STD_OTHERS;
   }
+  //endregion
 
+  //region 6 Test name — Pb / Cd (col D)
   // 6) Column D: Pb / Cd / other
   // contains "PB" → 0, contains "CD" → 1, everything else → 2.
   // norm has already uppercased it, so indexOf("PB") is case-insensitive.
@@ -274,10 +301,12 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     if (t.indexOf("CD") >= 0) return 1;
     return 2;
   }
+  //endregion
 
+  //region Sort order and comparator
   const order: number[] = [];
   // order = [0, 1, 2, …, rowCount - 1]: each position starts with its original row number.
-  // We do not move the data; we only sort this list of row numbers. Afterwards it says which original row goes in each new position.
+  // We do not move the data; we only sort this list of row numbers. Afterward it says which original row goes in each new position.
   for (let i: number = 0; i < rowCount; i++) {
     order.push(i);
   }
@@ -297,12 +326,17 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     // x and y are original row numbers, so keys[x] is the A–D values of row x.
 
     // 1) A
-    // Rule 1: column A alphabetical A→Z. String < and > compare character code order;
-    // because norm uppercases, this is case-insensitive alphabetical order.
-    const a1: string = norm(keys[x][COL.lab]);
-    const a2: string = norm(keys[y][COL.lab]);
-    if (a1 < a2) return -1;
-    if (a1 > a2) return 1;
+    // Rule 1: column A by LAB_CODE_PRIORITY (rankA).
+    // Unknown lab codes share a rank and are sorted alphabetically; blanks come last.
+    const a1r: number = rankA(keys[x][COL.lab]);
+    const a2r: number = rankA(keys[y][COL.lab]);
+    if (a1r !== a2r) return a1r - a2r;
+    if (a1r !== BLANK_LAB_CODE_RANK) {
+      const a1: string = norm(keys[x][COL.lab]);
+      const a2: string = norm(keys[y][COL.lab]);
+      if (a1 < a2) return -1;
+      if (a1 > a2) return 1;
+    }
 
     // 2) B
     // Rule 2: column B by rankB; within the same rank, alphabetical A→Z.
@@ -377,7 +411,9 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
     // JavaScript sort is already stable; this line states "keep original order on a tie" explicitly.
     return x - y;
   });
+  //endregion
 
+  //region Write back
   const out: CellValue[][] = [];
   // Turn the sorted row numbers back into real data: order[k] says which original row goes in position k.
   // For example, order [2, 0, 1] outputs [values[2], values[0], values[1]].
@@ -387,6 +423,7 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
   }
   dataRange.setValues(out);
   console.log("已重排 " + rowCount + " 列");
+  //endregion
   // ┄ [SORT:CODE:END]
 }
 
@@ -404,6 +441,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
   // ══════════════════════════════════════════════════════
 
   // ┄ [LAYOUT:CODE:BEGIN] (test-layout.js extracts this block to run; keep the marker)
+  //region Layout settings and unit conversion
   // ── Tunable parameters (width = Excel character units, height = pt) ─────────
   const D_MIN_CH: number = 40;      // D: minimum width
   const D_MAX_CH: number = 100;     // D: maximum width
@@ -427,7 +465,9 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     const c: number = (pt / 0.75 - 5) / 7;
     return c > 1 ? c : 1;
   }
+  //endregion
 
+  //region Text wrapping and merged cells
   // Read A–L once to avoid per-cell API calls
   const grid: CellValue[][] = sheet.getRangeByIndexes(startRow, 0, rowCount, 12).getValues();
 
@@ -534,7 +574,9 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     }
     return { r1: r, r2: r, c1: c, c2: c };
   }
+  //endregion
 
+  //region Width, height and wrap helpers
   // ── Column indices: D=3, E=4, H=7, I=8 ────────────────────
   const H_CHARS: number = ptToChars(sheet.getRange("H:H").getFormat().getColumnWidth());
   const I_CURRENT_CH: number = ptToChars(sheet.getRange("I:I").getFormat().getColumnWidth());
@@ -596,7 +638,9 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
   for (let w: number = 0; w < WRAP_COLUMNS.length; w++) {
     sheet.getRange(WRAP_COLUMNS[w] + ":" + WRAP_COLUMNS[w]).getFormat().setWrapText(true);
   }
+  //endregion
 
+  //region Step 1 — measure target height
   // ── Step 1: open all widths to maximum; measure the theoretical minimum row height ──────────────
   applyWidths(D_MAX_CH, E_MAX_CH, I_MAX_CH);
   dataRange.getFormat().autofitRows();
@@ -613,7 +657,9 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     targetH.push(t);
     if (t > hStar) hStar = t;
   }
+  //endregion
 
+  //region Step 2 — smallest fitting widths
   // ── Step 2: find the smallest width that still keeps targetH ──────
   function fitsD(ch: number): boolean {
     for (let i: number = 0; i < rowCount; i++) {
@@ -663,7 +709,9 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
   const eCh: number = smallestFitting(E_MIN_CH, E_MAX_CH, fitsE);
   const iCh: number = smallestFitting(I_FLOOR_CH, I_MAX_CH, fitsHI);
   const hiCh: number = H_CHARS + iCh;
+  //endregion
 
+  //region Step 3 — apply widths and measure
   // ── Step 3: apply widths → autofit → take the largest of the three ──────
   applyWidths(dCh, eCh, iCh);
   dataRange.getFormat().autofitRows();
@@ -680,7 +728,9 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     if (h > targetH[i] + EPS_PT) grew++;
     finalH.push(Math.round(h));
   }
+  //endregion
 
+  //region Step 4 — apply row heights and report
   // ── Step 4: apply row heights (merge consecutive equal heights into one write) ──────
   let i: number = 0;
   while (i < rowCount) {
@@ -705,5 +755,6 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
   if (grew > 0) {
     console.log("⚠ 有 " + grew + " 列在最終寬度下比預估高（autofit 與估算有差），已照實際需要加高，不會切字");
   }
+  //endregion
   // ┄ [LAYOUT:CODE:END]
 }
