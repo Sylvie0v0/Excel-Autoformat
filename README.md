@@ -98,7 +98,7 @@ Note for rule 5: the alphabetical order for the "other" group is saved in `alpha
 After sorting, the test table is laid out:
 
 - **Column D width**: 40–100 characters
-- **Column E width**: 15–40 characters
+- **Column E width**: 20–40 characters
 - **H+I total width**: 30–50 characters (H is fixed; only I is adjusted)
 - **Minimum row height**: 33 pt
 - **Height per line of wrapped text in H:I**: 16.5 pt
