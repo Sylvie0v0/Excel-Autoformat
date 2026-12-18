@@ -1,6 +1,24 @@
 /**
- * Sort and format the test table in a breakdown sheet.
- * Use F7 as the table header and run the script in Excel Automate.
+ * Excel 排序＋排版（Office Script / Automate）
+ *
+ * 簡介：
+ *   自動找出 breakdown 工作表中的測試表，依 Lab code、Short name、Country、
+ *   Surface Coating／Substrate、法規類別及 Pb／Cd 的順序排序，再調整欄寬和列高。
+ *   不用先選取範圍：程式會用 F7 的 "Breakdown version" 表頭，找出 A8:I<最後一列>。
+ *
+ * 安裝：
+ *   1. 在 Excel 前往 Automate → New Script。
+ *   2. 把整份 excel-autoformat.ts 貼進編輯器，改名後按 Save。
+ *
+ * 使用：
+ *   1. 開啟 breakdown 工作表，並讓它成為目前使用中的工作表。
+ *   2. 從 Automate 執行 excel-autoformat，不需要先選取範圍。
+ *
+ * 注意：
+ *   - 排序會把測試表範圍內的公式換成值。
+ *   - 排版會調整 D／E／I 整欄的欄寬，以及 D／H／I 的換行，因此同工作表的
+ *     specimen 表欄寬也會受影響。
+ *   - 各排序優先順序表位於 sortTestRange 內的 "Priority lists — single source of order" region。
  */
 
 type CellValue = string | number | boolean;
