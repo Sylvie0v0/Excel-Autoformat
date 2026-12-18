@@ -18,10 +18,111 @@
  *   - 排序會把測試表範圍內的公式換成值。
  *   - 排版會調整 D／E／I 整欄的欄寬，以及 D／H／I 的換行，因此同工作表的
  *     specimen 表欄寬也會受影響。
- *   - 各排序優先順序表位於 sortTestRange 內的 "Priority lists — single source of order" region。
+ *   - 所有可調設定與排序優先順序表都在檔案最上面的 getSettings()。
  */
 
 type CellValue = string | number | boolean;
+
+// [SETTINGS:BEGIN]
+// ════════════════════════════════════════════════════════════════════════
+// 設定區：所有可調參數和排序優先順序表都在這裡。
+// 修改這個 getSettings() 就夠，下面的程式會自動使用新設定。
+// ════════════════════════════════════════════════════════════════════════
+type ScriptSettings = {
+  HEADER_CELL: string;
+  HEADER_TEXT: string;
+  DATA_COLUMNS: number;
+  GRID_COLUMNS: number;
+  COL: { lab: number; shortName: number; country: number; testName: number };
+  LAB_CODE_PRIORITY: string[];
+  SHORT_NAME_PRIORITY: string[];
+  COUNTRY_PRIORITY: string[];
+  STANDARD_PRIORITY: string[];
+  D_MIN_CH: number;
+  D_MAX_CH: number;
+  E_MIN_CH: number;
+  E_MAX_CH: number;
+  HI_MAX_CH: number;
+  MIN_ROW_PT: number;
+  LINE_PT: number;
+  FILL: number;
+  EPS_PT: number;
+  WIDTH_STEP_CH: number;
+  WRAP_COLUMNS: string[];
+};
+
+function getSettings(): ScriptSettings {
+  return {
+    // 測試表表頭所在的儲存格（由這裡找出整張測試表）
+    HEADER_CELL: "F7",
+    // 表頭儲存格必須等於這個文字，否則程式會停止
+    HEADER_TEXT: "Breakdown version",
+    // 測試表資料範圍的欄數：A–I，共 9 欄
+    DATA_COLUMNS: 9,
+    // 排版時一次讀入的欄數：A–L，共 12 欄
+    GRID_COLUMNS: 12,
+    // 排序鍵欄位的索引（0 = A 欄）
+    COL: { lab: 0, shortName: 1, country: 2, testName: 3 },
+
+    // ── 排序優先順序表（索引 0 最優先；數字越小排越前）──────────────
+    // A 欄 Lab code：清單內依以下次序；不在清單的排在後面並按字母排；空白最後。
+    LAB_CODE_PRIORITY: [
+      "C15", "C07", "C11", "C13", "C20", "C22", "C17", "CMHK-C", "BVHK-C", "STDG-C", "BVSZ-C", "TSSH-C",
+      "GZTC-C", "SQFS-C", "EMSZ-C", "HQFS-C", "EFFR-C", "CMHK-M", "ALHK-M", "UTLS-M", "AFSH-M",
+    ],
+    // B 欄 Short name：清單內依以下次序；未列出的 SM-／JFSL-／其他測試
+    // 會分組按字母排；空白最後。
+    SHORT_NAME_PRIORITY: [
+      "S8E", "S19E", "S19E-OT", "Cr3+6", "ExHM", "Ex-HM", "THM", "THM-Mic", "Boric", "Cr-GRAS", "NIOSH", "Wipe",
+      "Ni-Spot", "Ni-ST", "Ni-R", "Ni-release", "Phth-R", "Phth-C", "BPA", "BPS", "BPA/BPS", "M-BPA", "Phenol",
+      "M-phenol", "PAH", "OTC", "HCHO-Spot", "HCHO-ST", "HCHO", "HCHO-T", "HCHO-AATCC", "HCHO-P", "HCHO-W",
+      "SCCP", "MCCP", "S&MCCP", "Styrene", "Toluene", "Benzene", "Xylene", "VA", "Quinoline", "pH", "pH-T", "CF",
+      "PCP", "PBT", "PBT-C", "PCB", "FR", "FR-Br", "FR-Phos", "FR-PVC", "FR-Tris", "TDCPP", "HBCDD", "AP/APEO",
+      "AP", "APEO", "AZO", "Aniline", "PAAB", "PAA", "D-Dye", "DDye", "DMAC", "DMFa", "DMFu", "NMP",
+      "Hexachlorobenzene", "N-Nitrosamines", "Halogen", "PFAS-TF", "TF", "PFAS", "PFOS", "SVHC",
+      "SVHC(Non-metal)", "SVHC (Non-metal)", "SVHC (Metal)", "16 CFR 1500.14", "GC Scan", "FDA-PECO", "FDA-PEHO",
+      "FDA-PPCO", "FDA-PPHO", "FDA-VCM", "VCM", "FDA175.300", "FDA176.170", "FDA-177.1010", "FDA177.1210",
+      "FDA-177.1240", "FDA-177.1350", "FDA-177.146", "FDA 177.1500", "FDA 177.1580", "FDA 177.1630",
+      "FDA 177.1640", "FDA 177.1660", "FDA177.1810", "FDA177.1830", "FDA 177.2420", "FDA 177.2440",
+      "FDA 177.2600", "FDA177.2600", "FDA177.2800", "FDA 180.22/181.32", "FDA180.22", "FDA-180.22", "OM",
+      "OM-Sub", "LFGB-ExCom", "VOM", "SM-HM", "SM-PAA", "Other \"SM-\" related tests", "Butadiene", "Peroxide",
+      "L-Pb&Cd", "FCM-CF", "OptBri", "\"JFSL-\" related tests", "KMnO4", "Other tests",
+    ],
+    // C 欄 Country：清單內依以下次序；未知 country 排在最後並按字母排；空白最後。
+    COUNTRY_PRIORITY: [
+      "United States", "Canada", "Europe", "United Kingdom", "Denmark", "France", "Germany", "Italy",
+      "Netherlands", "Norway", "Sweden", "Switzerland", "Spain", "Czech Republic", "Australia", "New Zealand",
+      "South Korea", "Taiwan, China", "China", "Hong Kong SAR, China", "Hong Kong SAR China", "Japan",
+      "Singapore", "Malaysia", "Thailand", "Vietnam", "United Arab Emirates", "Saudi Arabia", "Bahrain",
+      "Kuwait", "Qatar", "Oman", "Jordan", "Brazil", "Mercosur", "International",
+    ],
+    // D 欄 Test name 內的法規關鍵字（子字串比對，先中先贏）；
+    // 全部都沒有命中就歸入「其他」；空白最後。
+    STANDARD_PRIORITY: [
+      // 美國聯邦
+      "ASTM", "16 CFR", "CPSIA",
+      // 美國其他州
+      "CALIFORNIA", "WASHINGTON", "ILLINOIS", "MINNESOTA",
+      // 客戶指定
+      "CLIENT"
+    ],
+
+    // ── 排版參數 ────────────────────────────────────────────────────
+    D_MIN_CH: 40, // D 欄（Test name）的最小欄寬（字元）
+    D_MAX_CH: 100, // D 欄的最大欄寬（字元）
+    E_MIN_CH: 20, // E 欄（Test point）的最小欄寬（字元）
+    E_MAX_CH: 40, // E 欄的最大欄寬（字元）
+    HI_MAX_CH: 50, // H+I 合計的最大欄寬（只會調整 I，H 固定）
+    MIN_ROW_PT: 33, // 最小列高（pt）
+    LINE_PT: 16.5, // H:I 每一行文字的高度（pt）
+    FILL: 0.88, // 可用寬度比例；寧可早一點換行，也不要切字
+    EPS_PT: 0.51, // 列高比較的容差（Excel 會取整）
+    WIDTH_STEP_CH: 0.5, // 輸出欄寬的間距（必須是 0.5 的倍數）
+    // 要開啟自動換行的欄位
+    WRAP_COLUMNS: ["D", "H", "I"]
+  };
+}
+// [SETTINGS:END]
 
 function main(workbook: ExcelScript.Workbook): void {
   const sheet: ExcelScript.Worksheet = workbook.getActiveWorksheet();
@@ -36,17 +137,18 @@ function main(workbook: ExcelScript.Workbook): void {
 }
 
 function findTestRange(sheet: ExcelScript.Worksheet): ExcelScript.Range | undefined {
-  // Find the table from F7. The header is excluded.
-  const headerCell: ExcelScript.Range = sheet.getRange("F7");
+  const settings: ScriptSettings = getSettings();
+  // Find the table from the configured header. The header is excluded.
+  const headerCell: ExcelScript.Range = sheet.getRange(settings.HEADER_CELL);
   const headerText: string = String(headerCell.getValue()).trim();
-  if (headerText !== "Breakdown version") {
-    console.log("找不到測試表：F7 應是 \"Breakdown version\"，現在是「" + headerText + "」。已停手。");
+  if (headerText !== settings.HEADER_TEXT) {
+    console.log("找不到測試表：" + settings.HEADER_CELL + " 應是 \"" + settings.HEADER_TEXT + "\"，現在是「" + headerText + "」。已停手。");
     return undefined;
   }
   const table: ExcelScript.Range = headerCell.getSurroundingRegion();
-const startRow: number = table.getRowIndex() + 1;
-const rowCount: number = table.getRowCount() - 1;
-const dataRange: ExcelScript.Range = sheet.getRangeByIndexes(startRow, 0, rowCount, 9);
+  const startRow: number = table.getRowIndex() + 1;
+  const rowCount: number = table.getRowCount() - 1;
+  const dataRange: ExcelScript.Range = sheet.getRangeByIndexes(startRow, 0, rowCount, settings.DATA_COLUMNS);
 
   console.log("自動範圍：" + dataRange.getAddress() + "（" + rowCount + " 列）");
 
@@ -62,8 +164,9 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
   const rowCount: number = dataRange.getRowCount();
 
   // ┄ [SORT:CODE:BEGIN] (test-sort.js extracts this block to run; keep the marker)
+  const settings: ScriptSettings = getSettings();
   //region Setup
-  const COL = { lab: 0, shortName: 1, country: 2, testName: 3 };
+  const COL = settings.COL;
 
   function norm(value: CellValue): string {
     // Normalize text for case-insensitive comparison.
@@ -79,91 +182,11 @@ function sortTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Rang
   const values: CellValue[][] = dataRange.getValues();
   //endregion
 
-  //region Priority lists — single source of order
-  const LAB_CODE_PRIORITY: string[] = [
-    "C15", "C07", "C11", "C13", "C20", "C22", "C17",
-    "CMHK-C", "BVHK-C", "STDG-C", "BVSZ-C", "TSSH-C", "GZTC-C", "SQFS-C",
-    "EMSZ-C", "HQFS-C", "EFFR-C", "CMHK-M", "ALHK-M", "UTLS-M", "AFSH-M"
-  ];
-
-  const SHORT_NAME_PRIORITY: string[] = [
-    "S8E", "S19E", "S19E-OT", "Cr3+6", "ExHM", "Ex-HM", "THM", "THM-Mic",
-    "Boric", "Cr-GRAS", "NIOSH", "Wipe", "Ni-Spot", "Ni-ST", "Ni-R",
-    "Ni-release", "Phth-R", "Phth-C", "BPA", "BPS", "BPA/BPS", "M-BPA",
-    "Phenol", "M-phenol", "PAH", "OTC", "HCHO-Spot", "HCHO-ST", "HCHO",
-    "HCHO-T", "HCHO-AATCC", "HCHO-P", "HCHO-W", "SCCP", "MCCP", "S&MCCP",
-    "Styrene", "Toluene", "Benzene", "Xylene", "VA", "Quinoline", "pH",
-    "pH-T", "CF", "PCP", "PBT", "PBT-C", "PCB", "FR", "FR-Br", "FR-Phos",
-    "FR-PVC", "FR-Tris", "TDCPP", "HBCDD", "AP/APEO", "AP", "APEO", "AZO",
-    "Aniline", "PAAB", "PAA", "D-Dye", "DDye", "DMAC", "DMFa", "DMFu",
-    "NMP", "Hexachlorobenzene", "N-Nitrosamines", "Halogen", "PFAS-TF", "TF",
-    "PFAS", "PFOS", "SVHC", "SVHC(Non-metal)", "SVHC (Non-metal)",
-    "SVHC (Metal)", "16 CFR 1500.14", "GC Scan", "FDA-PECO", "FDA-PEHO",
-    "FDA-PPCO", "FDA-PPHO", "FDA-VCM", "VCM", "FDA175.300", "FDA176.170",
-    "FDA-177.1010", "FDA177.1210", "FDA-177.1240", "FDA-177.1350",
-    "FDA-177.146", "FDA 177.1500", "FDA 177.1580", "FDA 177.1630",
-    "FDA 177.1640", "FDA 177.1660", "FDA177.1810", "FDA177.1830",
-    "FDA 177.2420", "FDA 177.2440", "FDA 177.2600", "FDA177.2600",
-    "FDA177.2800", "FDA 180.22/181.32", "FDA180.22", "FDA-180.22", "OM",
-    "OM-Sub", "LFGB-ExCom", "VOM", "SM-HM", "SM-PAA",
-    "Other \"SM-\" related tests", "Butadiene", "Peroxide",
-    "L-Pb&Cd", "FCM-CF", "OptBri",
-    "\"JFSL-\" related tests", "KMnO4",
-    "Other tests"
-  ];
-
-  const COUNTRY_PRIORITY: string[] = [
-    "United States",
-    "Canada",
-    "Europe",
-    "United Kingdom",
-    "Denmark",
-    "France",
-    "Germany",
-    "Italy",
-    "Netherlands",
-    "Norway",
-    "Sweden",
-    "Switzerland",
-    "Spain",
-    "Czech Republic",
-    "Australia",
-    "New Zealand",
-    "South Korea",
-    "Taiwan, China",
-    "China",
-    "Hong Kong SAR, China",
-    "Hong Kong SAR China",
-    "Japan",
-    "Singapore",
-    "Malaysia",
-    "Thailand",
-    "Vietnam",
-    "United Arab Emirates",
-    "Saudi Arabia",
-    "Bahrain",
-    "Kuwait",
-    "Qatar",
-    "Oman",
-    "Jordan",
-    "Brazil",
-    "Mercosur",
-    "International"
-  ];
-
-  // D-column standard / regulation keywords, in priority order.
-  // Matched as substrings against the normalized (trimmed + uppercased) Test name.
-  const STANDARD_PRIORITY: string[] = [
-  // US federal
-  "ASTM", "16 CFR", "CPSIA",
-
-  // other US states
-  "CALIFORNIA", "WASHINGTON", "ILLINOIS", "MINNESOTA",
-
-  // client-specific
-  "CLIENT"
-];
-  //endregion
+  // Priority lists live in getSettings() at the top of this file.
+  const LAB_CODE_PRIORITY: string[] = settings.LAB_CODE_PRIORITY;
+  const SHORT_NAME_PRIORITY: string[] = settings.SHORT_NAME_PRIORITY;
+  const COUNTRY_PRIORITY: string[] = settings.COUNTRY_PRIORITY;
+  const STANDARD_PRIORITY: string[] = settings.STANDARD_PRIORITY;
 
   //region 1 Lab code priority (Col A)
   const LAB_CODE_RANK: Map<string, number> = new Map<string, number>();
@@ -431,16 +454,17 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
 
   // ┄ [LAYOUT:CODE:BEGIN] (test-layout.js extracts this block to run; keep the marker)
   //region Layout settings
-  const D_MIN_CH: number = 40;      // D: minimum width (Test name)
-  const D_MAX_CH: number = 100;     // D: maximum width (Test name)
-  const E_MIN_CH: number = 20;      // E: minimum width (Test point)
-  const E_MAX_CH: number = 40;      // E: maximum width (Test point)
-  const HI_MAX_CH: number = 50;     // H+I maximum total width (only I is adjusted; H is fixed)
-  const MIN_ROW_PT: number = 33;    // Minimum row height
-  const LINE_PT: number = 16.5;     // Height of one line of text in H:I
-  const FILL: number = 0.88;        // Width discount: prefer wrapping early over clipping
-  const EPS_PT: number = 0.51;      // Row-height comparison tolerance (Excel rounds)
-  const WIDTH_STEP_CH: number = 0.5; // Returned column widths are always multiples of 0.5 (if the step is 1, use 1)
+  const settings: ScriptSettings = getSettings();
+  const D_MIN_CH: number = settings.D_MIN_CH;
+  const D_MAX_CH: number = settings.D_MAX_CH;
+  const E_MIN_CH: number = settings.E_MIN_CH;
+  const E_MAX_CH: number = settings.E_MAX_CH;
+  const HI_MAX_CH: number = settings.HI_MAX_CH;
+  const MIN_ROW_PT: number = settings.MIN_ROW_PT;
+  const LINE_PT: number = settings.LINE_PT;
+  const FILL: number = settings.FILL;
+  const EPS_PT: number = settings.EPS_PT;
+  const WIDTH_STEP_CH: number = settings.WIDTH_STEP_CH;
 
   // Excel column width: the UI (Format → Column Width) shows "characters" up to 2 decimals, e.g. 24.83;
   // the API takes "pt". Conversion (this is how Excel calculates it; do not round here or values will not match back):
@@ -456,7 +480,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
 
   //region Text wrapping and merged cells
   // Read A–L once to avoid per-cell API calls
-  const grid: CellValue[][] = sheet.getRangeByIndexes(startRow, 0, rowCount, 12).getValues();
+  const grid: CellValue[][] = sheet.getRangeByIndexes(startRow, 0, rowCount, settings.GRID_COLUMNS).getValues();
 
   function cellText(r: number, c: number): string {
     const rr: number = r - startRow;
@@ -621,7 +645,7 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
   }
 
   // Enable wrap text (H is the top-left of H:I; enabling only I does nothing)
-  const WRAP_COLUMNS: string[] = ["D", "H", "I"];
+  const WRAP_COLUMNS: string[] = settings.WRAP_COLUMNS;
   for (let w: number = 0; w < WRAP_COLUMNS.length; w++) {
     sheet.getRange(WRAP_COLUMNS[w] + ":" + WRAP_COLUMNS[w]).getFormat().setWrapText(true);
   }

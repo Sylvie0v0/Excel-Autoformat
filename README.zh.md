@@ -4,6 +4,8 @@
 
 主要腳本是 [`excel-autoformat.ts`](excel-autoformat.ts)。它會找出測試表、排序資料列，再調整版面。
 
+所有可調設定和排序優先順序表都在腳本最上面的 `getSettings()`。
+
 [English README](README.md) · 繁體中文
 
 ## 檔案

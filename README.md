@@ -4,6 +4,8 @@ This project contains an Office Script that sorts and formats the test table in 
 
 The script is in [`excel-autoformat.ts`](excel-autoformat.ts). It finds the table, sorts the rows, and adjusts the layout.
 
+All tunable settings and priority lists are in `getSettings()` at the top of the script.
+
 [繁體中文版 README](README.zh.md)
 
 ## Files
