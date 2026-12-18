@@ -730,6 +730,8 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
 
   const finalH: number[] = [];
   let grew: number = 0;
+  const cappedRows: number[] = [];
+  const EXCEL_MAX_ROW_PT: number = 409.5; // Excel 的列高上限
   for (let i: number = 0; i < rowCount; i++) {
     const r: number = startRow + i;
     let h: number = MIN_ROW_PT;
@@ -737,7 +739,9 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
     const hi: number = hiRowHeight(r, hiCh);
     if (hi > h) h = hi;
     if (h > targetH[i] + EPS_PT) grew++;
-    finalH.push(Math.round(h));
+    const rounded: number = Math.round(h);
+    if (rounded > EXCEL_MAX_ROW_PT) cappedRows.push(r + 1); // Excel 列號（1-based）
+    finalH.push(Math.min(rounded, EXCEL_MAX_ROW_PT));
   }
   //endregion
 
@@ -765,6 +769,12 @@ function layoutTestRange(sheet: ExcelScript.Worksheet, dataRange: ExcelScript.Ra
   console.log("最低可能列高 " + Math.round(hStar) + "pt（下限 " + MIN_ROW_PT + "pt）");
   if (grew > 0) {
     console.log("⚠ 有 " + grew + " 列在最終寬度下比預估高（autofit 與估算有差），已照實際需要加高，不會切字");
+  }
+  if (cappedRows.length > 0) {
+    console.log(
+      "⚠ 有 " + cappedRows.length + " 列算出的高度超過 Excel 上限 409.5pt，已設為 409.5pt" +
+      "（Excel 列號：" + cappedRows.join(", ") + "）。可能會截斷文字，請加寬欄位。"
+    );
   }
   //endregion
   // ┄ [LAYOUT:CODE:END]
